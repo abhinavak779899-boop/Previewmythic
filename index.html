@@ -1,0 +1,828 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+  <title>Mythic Creatures 3D Preview — Abhi Fantasy</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: #070b14;
+      color: #f8fafc;
+      font-family: system-ui, -apple-system, sans-serif;
+      overflow: hidden;
+      touch-action: none;
+    }
+    #top-bar {
+      position: fixed;
+      top: 10px;
+      left: 10px;
+      right: 10px;
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+      z-index: 20;
+    }
+    .btn {
+      background: rgba(15, 23, 42, 0.85);
+      color: #e2e8f0;
+      border: 1px solid #334155;
+      border-radius: 10px;
+      padding: 8px 11px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      backdrop-filter: blur(6px);
+      transition: all 0.15s ease;
+    }
+    .btn.active {
+      background: #0284c7;
+      border-color: #7dd3fc;
+      color: #ffffff;
+      box-shadow: 0 0 12px rgba(56, 189, 248, 0.45);
+    }
+    #controls {
+      position: fixed;
+      bottom: 12px;
+      left: 12px;
+      right: 12px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      z-index: 20;
+      pointer-events: none;
+    }
+    .chip {
+      pointer-events: auto;
+      background: rgba(7, 11, 20, 0.78);
+      border: 1px solid #1e293b;
+      border-radius: 10px;
+      padding: 7px 11px;
+      font-size: 11px;
+      color: #cbd5e1;
+      backdrop-filter: blur(6px);
+    }
+    #tail-toggle {
+      display: inline-block;
+      background: #0f172a;
+      color: #38bdf8;
+      border: 1px solid #38bdf8;
+      border-radius: 8px;
+      padding: 6px 10px;
+      font-size: 11px;
+      font-weight: 600;
+      cursor: pointer;
+      pointer-events: auto;
+    }
+  </style>
+</head>
+<body>
+  <div id="top-bar">
+    <button class="btn active" data-c="fox">Nine-Tailed Fox</button>
+    <button class="btn" data-c="red">Red Dragon</button>
+    <button class="btn" data-c="black">Black Dragon</button>
+    <button class="btn" data-c="wolf">Ice Wolf</button>
+    <button class="btn" data-c="phoenix">Phoenix</button>
+  </div>
+
+  <div id="controls">
+    <div class="chip" id="info">Drag to orbit • Pinch to zoom</div>
+    <button id="tail-toggle">Switch: 9 Tails</button>
+  </div>
+
+  <script type="module">
+    import * as THREE from "https://esm.sh/three@0.169.0";
+    import { OrbitControls } from "https://esm.sh/three@0.169.0/examples/jsm/controls/OrbitControls.js";
+
+    // ---------- Procedural Texture & Spline Helpers ----------
+    function makeScaleTexture(baseHex, accentHex, seed = 1) {
+      const canvas = document.createElement("canvas");
+      canvas.width = 256;
+      canvas.height = 256;
+      const ctx = canvas.getContext("2d");
+      ctx.fillStyle = baseHex;
+      ctx.fillRect(0, 0, 256, 256);
+
+      const rows = 12, cols = 10;
+      const cellW = 256 / cols, cellH = 256 / rows;
+      for (let r = 0; r < rows; r++) {
+        const offset = (r % 2) * (cellW * 0.5);
+        for (let c = -1; c <= cols; c++) {
+          const x = c * cellW + offset;
+          const y = r * cellH;
+          const shade = ((r * 13 + c * 7 + seed * 19) % 5) * 0.04;
+          ctx.fillStyle = accentHex;
+          ctx.globalAlpha = 0.16 + shade;
+          ctx.beginPath();
+          ctx.arc(x + cellW * 0.5, y + cellH * 0.65, cellW * 0.52, Math.PI, 0);
+          ctx.closePath();
+          ctx.fill();
+          ctx.strokeStyle = "#090d16";
+          ctx.globalAlpha = 0.35;
+          ctx.lineWidth = 1.6;
+          ctx.stroke();
+        }
+      }
+      ctx.globalAlpha = 1;
+      const tex = new THREE.CanvasTexture(canvas);
+      tex.wrapS = THREE.RepeatWrapping;
+      tex.wrapT = THREE.RepeatWrapping;
+      tex.repeat.set(2, 2);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      return tex;
+    }
+
+    function makeFurTexture(baseHex, streakHex, seed = 1) {
+      const canvas = document.createElement("canvas");
+      canvas.width = 256;
+      canvas.height = 256;
+      const ctx = canvas.getContext("2d");
+      ctx.fillStyle = baseHex;
+      ctx.fillRect(0, 0, 256, 256);
+      for (let i = 0; i < 420; i++) {
+        const x = (i * 73 + seed * 31) % 256;
+        const y = (i * 137 + seed * 17) % 256;
+        const len = 14 + (i % 26);
+        ctx.strokeStyle = i % 3 === 0 ? streakHex : "#0f172a";
+        ctx.globalAlpha = i % 3 === 0 ? 0.28 : 0.12;
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.moveTo(x, y);
+        ctx.quadraticCurveTo(x + ((i % 7) - 3) * 2, y + len * 0.5, x + ((i % 5) - 2) * 3, y + len);
+        ctx.stroke();
+      }
+      ctx.globalAlpha = 1;
+      const tex = new THREE.CanvasTexture(canvas);
+      tex.wrapS = THREE.RepeatWrapping;
+      tex.wrapT = THREE.RepeatWrapping;
+      tex.repeat.set(2, 2);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      return tex;
+    }
+
+    function makeWingTexture(mainHex, veinHex, glowHex) {
+      const canvas = document.createElement("canvas");
+      canvas.width = 512;
+      canvas.height = 256;
+      const ctx = canvas.getContext("2d");
+      const grad = ctx.createLinearGradient(0, 0, 512, 256);
+      grad.addColorStop(0, mainHex);
+      grad.addColorStop(0.65, veinHex);
+      grad.addColorStop(1, glowHex);
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, 512, 256);
+      ctx.strokeStyle = glowHex;
+      ctx.globalAlpha = 0.42;
+      ctx.lineWidth = 2.5;
+      for (let i = 1; i <= 7; i++) {
+        const x = (512 / 8) * i;
+        ctx.beginPath();
+        ctx.moveTo(0, 12);
+        ctx.quadraticCurveTo(x * 0.65, 110, x, 252);
+        ctx.stroke();
+      }
+      ctx.globalAlpha = 1;
+      const tex = new THREE.CanvasTexture(canvas);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      return tex;
+    }
+
+    function createCurvedTube(points, radiusStart, radiusEnd, mat, radialSegs = 10) {
+      const group = new THREE.Group();
+      const curve = new THREE.CatmullRomCurve3(points);
+      const segs = 14;
+      for (let i = 0; i < segs; i++) {
+        const t0 = i / segs, t1 = (i + 1) / segs;
+        const p0 = curve.getPoint(t0), p1 = curve.getPoint(t1);
+        const r0 = radiusStart + (radiusEnd - radiusStart) * t0;
+        const r1 = radiusStart + (radiusEnd - radiusStart) * t1;
+        const dir = new THREE.Vector3().subVectors(p1, p0);
+        const len = dir.length();
+        if (len < 1e-4) continue;
+        const mesh = new THREE.Mesh(new THREE.CylinderGeometry(r1, r0, len * 1.12, radialSegs, 1), mat);
+        mesh.position.copy(p0).add(p1).multiplyScalar(0.5);
+        mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.normalize());
+        mesh.castShadow = true;
+        group.add(mesh);
+      }
+      return group;
+    }
+
+    // ---------- 1. Nine-Tailed Fox ----------
+    function buildNineTailedFox(tailsCount = 9) {
+      const root = new THREE.Group();
+      const furMat = new THREE.MeshStandardMaterial({ map: makeFurTexture("#f8fafc", "#cbd5e1", 2), roughness: 0.42, metalness: 0.05 });
+      const tipMat = new THREE.MeshStandardMaterial({ map: makeFurTexture("#fed7aa", "#fb923c", 5), roughness: 0.45 });
+      const pawMat = new THREE.MeshStandardMaterial({ color: "#111827", roughness: 0.65, metalness: 0.2 });
+      const glowColor = "#38bdf8";
+      const glowMat = new THREE.MeshStandardMaterial({ color: glowColor, emissive: glowColor, emissiveIntensity: 2.2, roughness: 0.18 });
+      const auraMat = new THREE.MeshBasicMaterial({ color: glowColor, transparent: true, opacity: 0.22, side: THREE.DoubleSide });
+
+      root.add(createCurvedTube([
+        new THREE.Vector3(0, 1.32, -1.18),
+        new THREE.Vector3(0, 1.42, -0.25),
+        new THREE.Vector3(0, 1.54, 0.72),
+        new THREE.Vector3(0, 1.66, 1.38),
+      ], 0.42, 0.66, furMat, 12));
+
+      for (let i = 0; i < 8; i++) {
+        const a = (i / 8) * Math.PI * 2;
+        const tuft = new THREE.Mesh(new THREE.ConeGeometry(0.18, 0.85, 5), furMat);
+        tuft.position.set(Math.cos(a) * 0.56, 1.58 + Math.sin(a) * 0.45, 1.15);
+        tuft.rotation.set(Math.PI * 0.68, 0, -a + Math.PI * 0.5);
+        root.add(tuft);
+      }
+
+      const head = new THREE.Group();
+      head.position.set(0, 2.18, 1.52);
+      const cranium = new THREE.Mesh(new THREE.SphereGeometry(0.62, 16, 14), furMat);
+      cranium.scale.set(1.06, 0.92, 1.12);
+      cranium.castShadow = true;
+      head.add(cranium);
+      head.add(createCurvedTube([
+        new THREE.Vector3(0, -0.06, 0.35),
+        new THREE.Vector3(0, -0.14, 0.92),
+        new THREE.Vector3(0, -0.16, 1.34),
+      ], 0.36, 0.13, furMat, 10));
+      const nose = new THREE.Mesh(new THREE.SphereGeometry(0.11, 10, 10), pawMat);
+      nose.position.set(0, -0.14, 1.39);
+      head.add(nose);
+
+      for (const side of [-1, 1]) {
+        for (let k = 0; k < 3; k++) {
+          const cheek = new THREE.Mesh(new THREE.ConeGeometry(0.14, 0.56, 5), furMat);
+          cheek.position.set(side * (0.56 + k * 0.05), -0.12 - k * 0.08, 0.25 - k * 0.06);
+          cheek.rotation.z = side * (1.1 + k * 0.14);
+          head.add(cheek);
+        }
+        const eye = new THREE.Mesh(new THREE.SphereGeometry(0.11, 10, 10), glowMat);
+        eye.position.set(side * 0.30, 0.12, 0.56);
+        eye.scale.set(1.2, 0.72, 0.6);
+        head.add(eye);
+        const earOuter = new THREE.Mesh(new THREE.ConeGeometry(0.24, 0.95, 6), furMat);
+        earOuter.position.set(side * 0.36, 0.82, 0.02);
+        earOuter.rotation.set(0.12, 0, side * -0.22);
+        head.add(earOuter);
+        const earInner = new THREE.Mesh(new THREE.ConeGeometry(0.13, 0.62, 5), tipMat);
+        earInner.position.set(side * 0.35, 0.76, 0.12);
+        earInner.rotation.set(0.16, 0, side * -0.22);
+        head.add(earInner);
+      }
+      const mark = new THREE.Mesh(new THREE.OctahedronGeometry(0.14, 0), glowMat);
+      mark.position.set(0, 0.38, 0.58);
+      mark.scale.set(0.75, 1.4, 0.5);
+      head.add(mark);
+      root.add(head);
+
+      const legs = [[-0.50, 0.88, true], [0.50, 0.88, true], [-0.50, -0.88, false], [0.50, -0.88, false]].map(([lx, lz, front]) => {
+        const g = new THREE.Group();
+        g.position.set(lx, 1.18, lz);
+        g.add(createCurvedTube([
+          new THREE.Vector3(0, 0.15, 0),
+          new THREE.Vector3(0, -0.45, front ? 0.06 : -0.06),
+          new THREE.Vector3(0, -0.96, 0.04),
+        ], front ? 0.24 : 0.30, 0.15, furMat, 9));
+        const paw = new THREE.Mesh(new THREE.SphereGeometry(0.20, 10, 8), pawMat);
+        paw.position.set(0, -1.04, 0.14);
+        paw.scale.set(0.95, 0.62, 1.35);
+        g.add(paw);
+        for (const c of [-0.09, 0, 0.09]) {
+          const claw = new THREE.Mesh(new THREE.ConeGeometry(0.035, 0.18, 4), glowMat);
+          claw.position.set(c, -1.10, 0.34);
+          claw.rotation.x = Math.PI * 0.62;
+          g.add(claw);
+        }
+        root.add(g);
+        return g;
+      });
+
+      let haloRing = null;
+      if (tailsCount >= 5) {
+        haloRing = new THREE.Mesh(new THREE.TorusGeometry(1.55, 0.05, 10, 42), glowMat);
+        haloRing.position.set(0, 2.35, -1.45);
+        root.add(haloRing);
+      }
+
+      const tailGroups = [];
+      for (let i = 0; i < tailsCount; i++) {
+        const spread = tailsCount === 1 ? 0 : (i / (tailsCount - 1) - 0.5) * 2.4;
+        const tg = new THREE.Group();
+        tg.position.set(spread * 0.35, 1.52, -1.15);
+        const arch = 0.85 + (1 - Math.abs(spread) * 0.35) * 1.15 + (i % 2) * 0.25;
+        const pts = [
+          new THREE.Vector3(0, 0, 0),
+          new THREE.Vector3(spread * 0.7, 0.55 + (i % 3) * 0.22, -0.95),
+          new THREE.Vector3(spread * 1.55, 1.25 + arch * 0.5, -2.05),
+          new THREE.Vector3(spread * 2.05, 1.65 + arch * 0.75, -2.95),
+        ];
+        tg.add(createCurvedTube(pts, 0.34, 0.08, furMat, 10));
+        const tipPts = [pts[2], new THREE.Vector3(spread * 1.95, 1.55 + arch * 0.68, -2.75), new THREE.Vector3(spread * 2.35, 1.95 + arch * 0.88, -3.55)];
+        tg.add(createCurvedTube(tipPts, 0.22, 0.02, tipMat, 8));
+        const wisp = new THREE.Mesh(new THREE.SphereGeometry(0.14, 8, 8), auraMat);
+        wisp.position.copy(tipPts[2]);
+        tg.add(wisp);
+        tg.userData = { phase: i * 0.65 };
+        root.add(tg);
+        tailGroups.push(tg);
+      }
+
+      root.userData.update = (sec) => {
+        head.rotation.y = Math.sin(sec * 2.0) * 0.14;
+        legs.forEach((lg, idx) => {
+          const dir = idx % 2 === 0 ? 1 : -1;
+          lg.rotation.x = Math.sin(sec * 4.0 + (idx < 2 ? 0 : Math.PI)) * 0.20 * dir;
+        });
+        if (haloRing) haloRing.rotation.z = sec * 0.65;
+        tailGroups.forEach((tg) => {
+          tg.rotation.y = Math.sin(sec * 2.5 + tg.userData.phase) * 0.14;
+          tg.rotation.x = Math.cos(sec * 2.1 + tg.userData.phase) * 0.07;
+        });
+      };
+      return root;
+    }
+
+    // ---------- 2. Red Dragon ----------
+    function buildRedDragon() {
+      const root = new THREE.Group();
+      root.scale.setScalar(1.0);
+      const scaleMat = new THREE.MeshStandardMaterial({ map: makeScaleTexture("#b91c1c", "#fca5a5", 3), roughness: 0.38, metalness: 0.18 });
+      const bellyMat = new THREE.MeshStandardMaterial({ map: makeScaleTexture("#f59e0b", "#fef3c7", 6), roughness: 0.5 });
+      const wingMat = new THREE.MeshStandardMaterial({ map: makeWingTexture("#991b1b", "#dc2626", "#fdba74"), emissive: "#7f1d1d", emissiveIntensity: 0.45, side: THREE.DoubleSide, roughness: 0.46 });
+      const hornMat = new THREE.MeshStandardMaterial({ color: "#18181b", roughness: 0.32, metalness: 0.35 });
+      const eyeMat = new THREE.MeshStandardMaterial({ color: "#fde047", emissive: "#f97316", emissiveIntensity: 2.2 });
+
+      root.add(createCurvedTube([
+        new THREE.Vector3(0, 2.05, -1.85),
+        new THREE.Vector3(0, 2.28, -0.45),
+        new THREE.Vector3(0, 2.52, 0.95),
+        new THREE.Vector3(0, 2.75, 1.85),
+      ], 0.72, 1.15, scaleMat, 14));
+      root.add(createCurvedTube([
+        new THREE.Vector3(0, 1.65, -1.35),
+        new THREE.Vector3(0, 1.62, 0.0),
+        new THREE.Vector3(0, 1.78, 1.35),
+      ], 0.52, 0.78, bellyMat, 10));
+
+      const neck = new THREE.Group();
+      neck.position.set(0, 2.72, 1.68);
+      neck.add(createCurvedTube([new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, 0.95, 0.65), new THREE.Vector3(0, 1.85, 1.15)], 0.76, 0.46, scaleMat, 12));
+      const head = new THREE.Group();
+      head.position.set(0, 1.92, 1.25);
+      const skull = new THREE.Mesh(new THREE.SphereGeometry(0.68, 14, 12), scaleMat);
+      skull.scale.set(0.95, 0.85, 1.35);
+      head.add(skull);
+      head.add(createCurvedTube([new THREE.Vector3(0, -0.08, 0.45), new THREE.Vector3(0, -0.14, 1.45)], 0.48, 0.26, scaleMat, 10));
+      for (const side of [-1, 1]) {
+        head.add(createCurvedTube([
+          new THREE.Vector3(side * 0.42, 0.35, -0.15),
+          new THREE.Vector3(side * 0.72, 1.15, -0.68),
+          new THREE.Vector3(side * 0.58, 1.85, -1.28),
+        ], 0.18, 0.03, hornMat, 8));
+        for (let f = 0; f < 4; f++) {
+          const frill = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.65, 5), hornMat);
+          frill.position.set(side * (0.58 + f * 0.06), 0.38 - f * 0.16, -0.42 - f * 0.18);
+          frill.rotation.z = side * -1.15;
+          head.add(frill);
+        }
+        const eye = new THREE.Mesh(new THREE.SphereGeometry(0.12, 8, 8), eyeMat);
+        eye.position.set(side * 0.42, 0.18, 0.78);
+        head.add(eye);
+      }
+      neck.add(head);
+      root.add(neck);
+
+      const buildWing = (side) => {
+        const wg = new THREE.Group();
+        wg.position.set(side * 0.95, 2.95, 0.55);
+        wg.add(createCurvedTube([
+          new THREE.Vector3(0, 0, 0),
+          new THREE.Vector3(side * 2.1, 1.35, -0.35),
+          new THREE.Vector3(side * 4.4, 2.05, -0.95),
+          new THREE.Vector3(side * 5.2, 0.65, -1.45),
+        ], 0.22, 0.04, hornMat, 8));
+        const memGeo = new THREE.PlaneGeometry(4.8, 2.75, 10, 6);
+        const pos = memGeo.attributes.position;
+        for (let i = 0; i < pos.count; i++) {
+          const x = pos.getX(i), y = pos.getY(i);
+          pos.setZ(i, Math.sin((x / 2.4 + 1) * Math.PI * 0.5) * 0.45 - Math.max(0, -y) * 0.25);
+        }
+        memGeo.computeVertexNormals();
+        const mem = new THREE.Mesh(memGeo, wingMat);
+        mem.position.set(side * 2.45, 0.55, -0.45);
+        mem.rotation.set(0.24, side * -0.18, side * 0.22);
+        wg.add(mem);
+        return wg;
+      };
+      const wingL = buildWing(-1), wingR = buildWing(1);
+      root.add(wingL, wingR);
+
+      const tailGroup = new THREE.Group();
+      tailGroup.position.set(0, 2.05, -1.85);
+      tailGroup.add(createCurvedTube([
+        new THREE.Vector3(0, 0, 0),
+        new THREE.Vector3(0, -0.22, -1.65),
+        new THREE.Vector3(0.45, -0.12, -3.35),
+        new THREE.Vector3(1.15, 0.42, -4.65),
+      ], 0.58, 0.07, scaleMat, 10));
+      for (let s = 0; s < 6; s++) {
+        const sp = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.55 - s * 0.05, 5), hornMat);
+        sp.position.set(s * 0.14, 0.35 - s * 0.06, -0.45 - s * 0.65);
+        sp.rotation.x = -0.55;
+        tailGroup.add(sp);
+      }
+      root.add(tailGroup);
+
+      for (const [lx, lz] of [[-0.88, 1.15], [0.88, 1.15], [-0.86, -1.15], [0.86, -1.15]]) {
+        root.add(createCurvedTube([
+          new THREE.Vector3(lx, 1.98, lz),
+          new THREE.Vector3(lx * 1.05, 1.05, lz + 0.15),
+          new THREE.Vector3(lx, 0.24, lz + 0.24),
+        ], 0.46, 0.26, scaleMat, 10));
+        for (const c of [-0.18, 0, 0.18]) {
+          const claw = new THREE.Mesh(new THREE.ConeGeometry(0.08, 0.48, 5), hornMat);
+          claw.position.set(lx + c, 0.16, lz + 0.62);
+          claw.rotation.x = Math.PI * 0.58;
+          root.add(claw);
+        }
+      }
+
+      root.userData.update = (sec) => {
+        const flap = Math.sin(sec * 3.0) * 0.44;
+        wingL.rotation.z = flap;
+        wingR.rotation.z = -flap;
+        neck.rotation.y = Math.sin(sec * 1.5) * 0.18;
+        tailGroup.rotation.y = Math.cos(sec * 2.2) * 0.24;
+      };
+      return root;
+    }
+
+    // ---------- 3. Black Dragon ----------
+    function buildBlackDragon() {
+      const root = new THREE.Group();
+      root.scale.setScalar(1.0);
+      const obsidianMat = new THREE.MeshStandardMaterial({ map: makeScaleTexture("#090d16", "#334155", 7), roughness: 0.30, metalness: 0.45 });
+      const armorMat = new THREE.MeshStandardMaterial({ color: "#1e293b", roughness: 0.35, metalness: 0.62 });
+      const emberWingMat = new THREE.MeshStandardMaterial({ map: makeWingTexture("#090d16", "#7c2d12", "#f97316"), emissive: "#c2410c", emissiveIntensity: 0.72, side: THREE.DoubleSide, roughness: 0.48 });
+      const emberGlowMat = new THREE.MeshStandardMaterial({ color: "#fb923c", emissive: "#ea580c", emissiveIntensity: 2.1 });
+      const eyeMat = new THREE.MeshStandardMaterial({ color: "#fde047", emissive: "#f59e0b", emissiveIntensity: 2.5 });
+
+      root.add(createCurvedTube([
+        new THREE.Vector3(0, 2.25, -1.95),
+        new THREE.Vector3(0, 2.55, -0.55),
+        new THREE.Vector3(0, 2.85, 0.95),
+        new THREE.Vector3(0, 3.05, 1.85),
+      ], 0.62, 1.05, obsidianMat, 14));
+
+      for (let i = 0; i < 5; i++) {
+        const plate = new THREE.Mesh(new THREE.TorusGeometry(0.76 - i * 0.06, 0.09, 6, 14, Math.PI), armorMat);
+        plate.position.set(0, 2.15 + i * 0.14, 1.25 - i * 0.62);
+        plate.rotation.x = Math.PI * 0.55;
+        root.add(plate);
+      }
+      for (let i = 0; i < 7; i++) {
+        const blade = new THREE.Mesh(new THREE.ConeGeometry(0.12, 0.85 - i * 0.05, 4), emberGlowMat);
+        blade.position.set(0, 3.45 - i * 0.14, 1.45 - i * 0.58);
+        blade.rotation.x = -0.55;
+        root.add(blade);
+      }
+
+      const neck = new THREE.Group();
+      neck.position.set(0, 3.02, 1.72);
+      neck.add(createCurvedTube([new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, 1.15, 0.72), new THREE.Vector3(0, 2.25, 1.15)], 0.66, 0.38, obsidianMat, 12));
+      const head = new THREE.Group();
+      head.position.set(0, 2.32, 1.22);
+      const skull = new THREE.Mesh(new THREE.SphereGeometry(0.62, 14, 12), obsidianMat);
+      skull.scale.set(0.9, 0.82, 1.42);
+      head.add(skull);
+      for (const side of [-1, 1]) {
+        head.add(createCurvedTube([
+          new THREE.Vector3(side * 0.36, 0.32, -0.2),
+          new THREE.Vector3(side * 0.65, 1.38, -0.88),
+          new THREE.Vector3(side * 0.42, 2.35, -1.65),
+        ], 0.16, 0.02, armorMat, 8));
+        const eye = new THREE.Mesh(new THREE.SphereGeometry(0.11, 8, 8), eyeMat);
+        eye.position.set(side * 0.39, 0.16, 0.85);
+        head.add(eye);
+      }
+      neck.add(head);
+      root.add(neck);
+
+      const orbGroup = new THREE.Group();
+      orbGroup.position.set(0.92, 2.28, 2.35);
+      orbGroup.add(new THREE.Mesh(new THREE.OctahedronGeometry(0.36, 2), eyeMat));
+      orbGroup.add(new THREE.Mesh(new THREE.TorusGeometry(0.62, 0.025, 6, 24), emberGlowMat));
+      root.add(orbGroup);
+
+      const buildEmberWing = (side) => {
+        const wg = new THREE.Group();
+        wg.position.set(side * 0.92, 3.18, 0.48);
+        wg.add(createCurvedTube([
+          new THREE.Vector3(0, 0, 0),
+          new THREE.Vector3(side * 2.4, 1.45, -0.45),
+          new THREE.Vector3(side * 4.8, 0.25, -1.15),
+          new THREE.Vector3(side * 5.6, -2.15, -1.55),
+        ], 0.24, 0.03, armorMat, 8));
+        const mem = new THREE.Mesh(new THREE.PlaneGeometry(5.2, 3.6, 10, 8), emberWingMat);
+        mem.position.set(side * 2.65, -0.45, -0.65);
+        mem.rotation.set(0.28, side * -0.24, side * 0.45);
+        wg.add(mem);
+        for (let f = 0; f < 6; f++) {
+          const plume = new THREE.Mesh(new THREE.ConeGeometry(0.16, 1.75 - f * 0.14, 5), emberGlowMat);
+          plume.position.set(side * (2.6 + f * 0.55), -1.65 - f * 0.35, -0.95 - f * 0.12);
+          plume.rotation.z = side * (0.42 + f * 0.08);
+          wg.add(plume);
+        }
+        return wg;
+      };
+      const wingL = buildEmberWing(-1), wingR = buildEmberWing(1);
+      root.add(wingL, wingR);
+
+      const tailGroup = new THREE.Group();
+      tailGroup.position.set(0, 2.22, -1.92);
+      tailGroup.add(createCurvedTube([
+        new THREE.Vector3(0, 0, 0),
+        new THREE.Vector3(0, -0.35, -1.95),
+        new THREE.Vector3(-0.65, -0.25, -3.95),
+        new THREE.Vector3(-1.35, 0.45, -5.55),
+      ], 0.56, 0.06, obsidianMat, 10));
+      const tipFlame = new THREE.Mesh(new THREE.ConeGeometry(0.24, 1.15, 6), emberGlowMat);
+      tipFlame.position.set(-1.35, 0.48, -5.85);
+      tipFlame.rotation.x = -Math.PI * 0.45;
+      tailGroup.add(tipFlame);
+      root.add(tailGroup);
+
+      root.userData.update = (sec) => {
+        const flap = Math.sin(sec * 2.7) * 0.46;
+        wingL.rotation.z = flap;
+        wingR.rotation.z = -flap;
+        neck.rotation.y = Math.sin(sec * 1.4) * 0.2;
+        tailGroup.rotation.y = Math.cos(sec * 2.0) * 0.25;
+        orbGroup.rotation.y = sec * 1.7;
+        orbGroup.rotation.x = sec * 1.1;
+        orbGroup.position.y = 2.28 + Math.sin(sec * 2.8) * 0.16;
+      };
+      return root;
+    }
+
+    // ---------- 4. Ice Wolf ----------
+    function buildIceWolf() {
+      const root = new THREE.Group();
+      const furDarkMat = new THREE.MeshStandardMaterial({ map: makeFurTexture("#1e293b", "#38bdf8", 8), roughness: 0.62 });
+      const furLightMat = new THREE.MeshStandardMaterial({ map: makeFurTexture("#e2e8f0", "#bae6fd", 9), roughness: 0.55 });
+      const iceMat = new THREE.MeshStandardMaterial({ color: "#7dd3fc", emissive: "#0284c7", emissiveIntensity: 1.45, roughness: 0.14, metalness: 0.35 });
+      const chainMat = new THREE.MeshStandardMaterial({ color: "#64748b", roughness: 0.38, metalness: 0.85 });
+      const eyeMat = new THREE.MeshStandardMaterial({ color: "#38bdf8", emissive: "#0ea5e9", emissiveIntensity: 2.5 });
+
+      root.add(createCurvedTube([
+        new THREE.Vector3(0, 1.45, -1.28),
+        new THREE.Vector3(0, 1.68, -0.25),
+        new THREE.Vector3(0, 1.88, 0.85),
+        new THREE.Vector3(0, 1.98, 1.45),
+      ], 0.56, 0.86, furDarkMat, 14));
+      root.add(createCurvedTube([
+        new THREE.Vector3(0, 1.15, -0.85),
+        new THREE.Vector3(0, 1.12, 0.25),
+        new THREE.Vector3(0, 1.28, 1.18),
+      ], 0.42, 0.64, furLightMat, 10));
+
+      for (const [sx, sy, sz, sr, sh, rx] of [
+        [0, 2.52, 0.72, 0.26, 1.12, -0.35],
+        [-0.58, 2.38, 0.35, 0.22, 0.95, 0.45],
+        [0.58, 2.38, 0.35, 0.22, 0.95, -0.45],
+        [0, 2.42, -0.18, 0.24, 1.02, -0.42],
+        [-0.48, 2.15, -0.68, 0.18, 0.82, 0.35],
+        [0.48, 2.15, -0.68, 0.18, 0.82, -0.35],
+      ]) {
+        const shard = new THREE.Mesh(new THREE.ConeGeometry(sr, sh, 5), iceMat);
+        shard.position.set(sx, sy, sz);
+        shard.rotation.set(rx, 0, sx * -0.55);
+        root.add(shard);
+      }
+
+      const collar = new THREE.Mesh(new THREE.TorusGeometry(0.76, 0.12, 8, 20), chainMat);
+      collar.position.set(0, 2.02, 1.22);
+      collar.rotation.x = Math.PI * 0.44;
+      root.add(collar);
+      for (let l = 0; l < 9; l++) {
+        const link = new THREE.Mesh(new THREE.TorusGeometry(0.11, 0.035, 6, 12), chainMat);
+        link.position.set(-0.68 + l * 0.16, 1.32 - Math.sin((l / 8) * Math.PI) * 0.42, 1.55);
+        link.rotation.y = (l % 2) * 1.4;
+        root.add(link);
+      }
+
+      const head = new THREE.Group();
+      head.position.set(0, 2.32, 1.68);
+      const skull = new THREE.Mesh(new THREE.SphereGeometry(0.64, 14, 12), furDarkMat);
+      skull.scale.set(1.02, 0.92, 1.18);
+      head.add(skull);
+      head.add(createCurvedTube([new THREE.Vector3(0, -0.08, 0.35), new THREE.Vector3(0, -0.16, 1.18)], 0.42, 0.22, furLightMat, 10));
+      for (const side of [-1, 1]) {
+        const eye = new THREE.Mesh(new THREE.SphereGeometry(0.11, 8, 8), eyeMat);
+        eye.position.set(side * 0.33, 0.14, 0.56);
+        head.add(eye);
+        const ear = new THREE.Mesh(new THREE.ConeGeometry(0.22, 0.85, 5), furDarkMat);
+        ear.position.set(side * 0.38, 0.78, 0.02);
+        ear.rotation.set(0.12, 0, side * -0.22);
+        head.add(ear);
+      }
+      root.add(head);
+
+      const legs = [[-0.58, 0.95, true], [0.58, 0.95, true], [-0.56, -0.95, false], [0.56, -0.95, false]].map(([lx, lz, front]) => {
+        const g = new THREE.Group();
+        g.position.set(lx, 1.25, lz);
+        g.add(createCurvedTube([
+          new THREE.Vector3(0, 0.15, 0),
+          new THREE.Vector3(0, -0.52, front ? 0.08 : -0.08),
+          new THREE.Vector3(0, -1.08, 0.05),
+        ], 0.34, 0.20, furDarkMat, 10));
+        if (front) {
+          const shackle = new THREE.Mesh(new THREE.TorusGeometry(0.32, 0.075, 6, 14), chainMat);
+          shackle.position.set(0, -0.82, 0.05);
+          shackle.rotation.x = Math.PI * 0.5;
+          g.add(shackle);
+        }
+        for (const c of [-0.14, 0, 0.14]) {
+          const claw = new THREE.Mesh(new THREE.ConeGeometry(0.06, 0.36, 4), iceMat);
+          claw.position.set(c, -1.14, 0.34);
+          claw.rotation.x = Math.PI * 0.62;
+          g.add(claw);
+        }
+        root.add(g);
+        return g;
+      });
+
+      const tail = new THREE.Group();
+      tail.position.set(0, 1.65, -1.32);
+      tail.add(createCurvedTube([
+        new THREE.Vector3(0, 0, 0),
+        new THREE.Vector3(0.25, 0.55, -1.05),
+        new THREE.Vector3(0.55, 1.25, -1.95),
+        new THREE.Vector3(0.75, 1.85, -2.55),
+      ], 0.42, 0.12, furLightMat, 10));
+      root.add(tail);
+
+      root.userData.update = (sec) => {
+        head.rotation.y = Math.sin(sec * 2.1) * 0.16;
+        tail.rotation.y = Math.cos(sec * 3.0) * 0.28;
+        legs.forEach((lg, idx) => {
+          const dir = idx % 2 === 0 ? 1 : -1;
+          lg.rotation.x = Math.sin(sec * 4.2 + (idx < 2 ? 0 : Math.PI)) * 0.22 * dir;
+        });
+      };
+      return root;
+    }
+
+    // ---------- 5. Golden Phoenix ----------
+    function buildPhoenix() {
+      const root = new THREE.Group();
+      const goldMat = new THREE.MeshStandardMaterial({ color: "#fde047", emissive: "#f59e0b", emissiveIntensity: 1.65, roughness: 0.28 });
+      const flameMat = new THREE.MeshStandardMaterial({ map: makeWingTexture("#dc2626", "#f97316", "#fef08a"), emissive: "#ea580c", emissiveIntensity: 1.85, side: THREE.DoubleSide, roughness: 0.36 });
+      const crimsonMat = new THREE.MeshStandardMaterial({ color: "#dc2626", emissive: "#991b1b", emissiveIntensity: 1.25 });
+
+      root.add(createCurvedTube([
+        new THREE.Vector3(0, 2.15, -1.25),
+        new THREE.Vector3(0, 2.45, -0.15),
+        new THREE.Vector3(0, 2.85, 0.78),
+        new THREE.Vector3(0, 3.25, 1.28),
+      ], 0.34, 0.72, goldMat, 12));
+
+      const head = new THREE.Group();
+      head.position.set(0, 3.35, 1.35);
+      head.add(new THREE.Mesh(new THREE.SphereGeometry(0.42, 12, 12), goldMat));
+      head.add(createCurvedTube([new THREE.Vector3(0, -0.05, 0.28), new THREE.Vector3(0, -0.18, 0.78), new THREE.Vector3(0, -0.34, 0.96)], 0.16, 0.03, crimsonMat, 8));
+      head.add(createCurvedTube([new THREE.Vector3(0, 0.25, -0.05), new THREE.Vector3(0, 0.95, -0.55), new THREE.Vector3(0, 1.55, -1.25)], 0.14, 0.02, flameMat, 8));
+      root.add(head);
+
+      const buildWing = (side) => {
+        const wg = new THREE.Group();
+        wg.position.set(side * 0.46, 2.68, 0.22);
+        wg.add(createCurvedTube([
+          new THREE.Vector3(0, 0, 0),
+          new THREE.Vector3(side * 1.85, 1.35, -0.25),
+          new THREE.Vector3(side * 3.85, 2.15, -0.68),
+        ], 0.18, 0.03, goldMat, 8));
+        const fan = new THREE.Mesh(new THREE.PlaneGeometry(3.8, 1.85, 8, 4), flameMat);
+        fan.position.set(side * 1.95, 0.95, -0.28);
+        fan.rotation.set(0.22, side * -0.16, side * 0.38);
+        wg.add(fan);
+        return wg;
+      };
+      const wingL = buildWing(-1), wingR = buildWing(1);
+      root.add(wingL, wingR);
+
+      const tailGroup = new THREE.Group();
+      tailGroup.position.set(0, 2.18, -1.25);
+      for (let i = -3; i <= 3; i++) {
+        tailGroup.add(createCurvedTube([
+          new THREE.Vector3(i * 0.12, 0, 0),
+          new THREE.Vector3(i * 0.48, -0.15 - Math.abs(i) * 0.08, -1.45),
+          new THREE.Vector3(i * 0.92, 0.45 - Math.abs(i) * 0.12, -2.95),
+          new THREE.Vector3(i * 1.25, 1.05 - Math.abs(i) * 0.14, -4.15),
+        ], 0.16, 0.02, Math.abs(i) % 2 === 0 ? flameMat : goldMat, 7));
+      }
+      root.add(tailGroup);
+
+      root.userData.update = (sec) => {
+        const flap = Math.sin(sec * 5.0) * 0.56;
+        wingL.rotation.z = flap;
+        wingR.rotation.z = -flap;
+        root.position.y = Math.sin(sec * 2.5) * 0.25;
+        tailGroup.rotation.y = Math.sin(sec * 3.1) * 0.18;
+      };
+      return root;
+    }
+
+    // ---------- Scene Setup ----------
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color("#070b14");
+    scene.fog = new THREE.FogExp2("#070b14", 0.026);
+
+    const camera = new THREE.PerspectiveCamera(45, innerWidth / innerHeight, 0.1, 140);
+    camera.position.set(6.5, 4.8, 9.8);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setSize(innerWidth, innerHeight);
+    renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+    renderer.shadowMap.enabled = true;
+    document.body.appendChild(renderer.domElement);
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.target.set(0, 2.2, 0);
+
+    scene.add(new THREE.HemisphereLight("#bae6fd", "#1e293b", 1.25));
+    const keyLight = new THREE.DirectionalLight("#fff7ed", 2.2);
+    keyLight.position.set(8, 12, 7);
+    keyLight.castShadow = true;
+    scene.add(keyLight);
+
+    const rimLight = new THREE.DirectionalLight("#38bdf8", 1.0);
+    rimLight.position.set(-7, 6, -8);
+    scene.add(rimLight);
+
+    const grid = new THREE.GridHelper(28, 28, "#334155", "#1e293b");
+    scene.add(grid);
+
+    const holder = new THREE.Group();
+    scene.add(holder);
+
+    let activeKey = "fox";
+    let foxTails = 9;
+    let currentObj = null;
+
+    const tailBtn = document.getElementById("tail-toggle");
+    const infoEl = document.getElementById("info");
+
+    function spawn(key) {
+      activeKey = key;
+      if (currentObj) holder.remove(currentObj);
+      if (key === "fox") {
+        currentObj = buildNineTailedFox(foxTails);
+        tailBtn.style.display = "inline-block";
+        tailBtn.textContent = foxTails === 9 ? "Switch: 1 Tail (Baby)" : "Switch: 9 Tails (Guardian)";
+        infoEl.textContent = `Nine-Tailed Fox (${foxTails} ${foxTails === 1 ? "tail" : "tails"}) • Drag to orbit`;
+      } else {
+        tailBtn.style.display = "none";
+        if (key === "red") { currentObj = buildRedDragon(); infoEl.textContent = "Red Dragon • Scale & wing textures • Drag to orbit"; }
+        if (key === "black") { currentObj = buildBlackDragon(); infoEl.textContent = "Black Dragon • Ember wings & orb • Drag to orbit"; }
+        if (key === "wolf") { currentObj = buildIceWolf(); infoEl.textContent = "Ice Wolf • Shards & chains • Drag to orbit"; }
+        if (key === "phoenix") { currentObj = buildPhoenix(); infoEl.textContent = "Phoenix • Flame ribbon tail • Drag to orbit"; }
+      }
+      holder.add(currentObj);
+    }
+
+    document.querySelectorAll("#top-bar .btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll("#top-bar .btn").forEach((b) => b.classList.remove("active"));
+        btn.classList.add("active");
+        spawn(btn.dataset.c);
+      });
+    });
+
+    tailBtn.addEventListener("click", () => {
+      foxTails = foxTails === 9 ? 1 : 9;
+      if (activeKey === "fox") spawn("fox");
+    });
+
+    spawn("fox");
+
+    const clock = new THREE.Clock();
+    function animate() {
+      requestAnimationFrame(animate);
+      const t = clock.getElapsedTime();
+      if (currentObj && currentObj.userData.update) currentObj.userData.update(t);
+      controls.update();
+      renderer.render(scene, camera);
+    }
+    animate();
+
+    addEventListener("resize", () => {
+      camera.aspect = innerWidth / innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(innerWidth, innerHeight);
+    });
+  </script>
+</body>
+</html>
